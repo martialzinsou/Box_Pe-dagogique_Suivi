@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """
 sync_ssot.py — Pipeline de synchronisation SSOT (Drive + Google Calendar -> JSON)
+Authentification : Workload Identity Federation (OIDC access_token) en priorité,
+avec repli optionnel sur GOOGLE_SERVICE_ACCOUNT_JSON si présent.
 Projet : Box Pédagogique Tangible — STRATNUMP13 (École Polytechnique)
 Auteur : Martial Zinsou
-
-Sources de vérité uniques (SSOT) :
-- Dossier Google Drive des comptes rendus (CR Markdown / Google Docs)
-- Agenda Google du projet (événements, sprints, entretiens, jalons)
 """
 
 from __future__ import annotations
@@ -19,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials as OAuthCredentials
 from googleapiclient.discovery import build
 
 SCOPES = [
@@ -35,7 +34,6 @@ CALENDAR_ID = os.environ.get(
 )
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "docs/data"))
 
-# Filtre officiel des événements Agenda (zéro omission silencieuse)
 EVENT_FILTER_RE = re.compile(
     r"(\[Réunion\]|\[REUNION\]|\[Jalon\]|\[Terrain\]|\[Dev/Proto\]|\[Echeance\]"
     r"|Point hebdomadaire Équipe|debrief|Sprint|SPRINT"
@@ -43,7 +41,6 @@ EVENT_FILTER_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Regex pour parser une ligne de tableau Markdown à 8 colonnes
 MD_ROW_RE = re.compile(r"^\s*\|(.+)\|\s*$")
 
 
@@ -52,7 +49,6 @@ def now_iso() -> str:
 
 
 def clean_markdown_noise(text: str) -> str:
-    """Nettoie les échappements Markdown bruts (\://, \\+, astérisques autour des dates)."""
     text = text.strip()
     text = text.replace(r"\://", "://").replace(r"\\+", "+").replace(r"\+", "+")
     text = text.replace(r"\_", "_")
@@ -61,7 +57,6 @@ def clean_markdown_noise(text: str) -> str:
 
 
 def normalize_date(raw: str) -> str:
-    """Convertit JJ/MM/AAAA vers ISO AAAA-MM-JJ si possible."""
     cleaned = clean_markdown_noise(raw)
     m = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", cleaned)
     if m:
@@ -69,18 +64,22 @@ def normalize_date(raw: str) -> str:
     return cleaned
 
 
-def load_credentials() -> service_account.Credentials:
+def load_credentials() -> Any:
+    access_token = os.environ.get("GOOGLE_ACCESS_TOKEN", "").strip()
+    if access_token:
+        return OAuthCredentials(token=access_token)
+
     raw_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-    if not raw_json:
-        raise RuntimeError(
-            "Variable d'environnement GOOGLE_SERVICE_ACCOUNT_JSON manquante."
-        )
-    info = json.loads(raw_json)
-    return service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+    if raw_json:
+        info = json.loads(raw_json)
+        return service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+
+    raise RuntimeError(
+        "Aucune credential fournie : définir GOOGLE_ACCESS_TOKEN (OIDC) ou GOOGLE_SERVICE_ACCOUNT_JSON."
+    )
 
 
 def list_drive_files(drive_service: Any, folder_id: str) -> list[dict[str, str]]:
-    """Liste récursivement les fichiers Markdown et Google Docs dans le dossier SSOT."""
     files: list[dict[str, str]] = []
     stack = [folder_id]
     while stack:
@@ -113,7 +112,6 @@ def list_drive_files(drive_service: Any, folder_id: str) -> list[dict[str, str]]
 
 
 def download_text(drive_service: Any, file_meta: dict[str, str]) -> str:
-    """Télécharge le contenu texte d'un fichier Markdown/texte ou exporte un Google Doc."""
     file_id = file_meta["id"]
     mime = file_meta["mimeType"]
     if mime == "application/vnd.google-apps.document":
@@ -128,7 +126,6 @@ def download_text(drive_service: Any, file_meta: dict[str, str]) -> str:
 
 
 def parse_actions_from_markdown(text: str, source_name: str) -> tuple[list[dict[str, str]], list[str]]:
-    """Extrait les actions depuis les tableaux Markdown à 8 colonnes."""
     actions: list[dict[str, str]] = []
     warnings: list[str] = []
 
@@ -142,7 +139,6 @@ def parse_actions_from_markdown(text: str, source_name: str) -> tuple[list[dict[
         cells = [clean_markdown_noise(c) for c in m.group(1).split("|")]
         if len(cells) != 8:
             continue
-        # Ignorer l'en-tête et le séparateur Markdown
         if cells[0].lower() in ("code", "id") or set(cells[0]) <= {"-", ":", " "}:
             continue
         code, cat, action, details, resp, due, status, prio = cells
@@ -169,7 +165,6 @@ def parse_actions_from_markdown(text: str, source_name: str) -> tuple[list[dict[
 def fetch_calendar_events(
     calendar_service: Any, calendar_id: str
 ) -> tuple[list[dict[str, str]], list[str]]:
-    """Récupère les événements de l'agenda projet et journalise tout rejet hors filtre."""
     jalons: list[dict[str, str]] = []
     warn_details: list[str] = []
 
@@ -212,7 +207,6 @@ def main() -> None:
     drive_service = build("drive", "v3", credentials=creds)
     calendar_service = build("calendar", "v3", credentials=creds)
 
-    # 1. Lecture des CR Drive
     drive_files = list_drive_files(drive_service, DRIVE_FOLDER_ID)
     all_actions: list[dict[str, str]] = []
     for f in drive_files:
@@ -222,12 +216,10 @@ def main() -> None:
         for w in warns:
             sync_logs.append({"timestamp": now_iso(), "statut": "WARN", "details": w})
 
-    # 2. Lecture de l'agenda Google projet
     jalons, warn_details = fetch_calendar_events(calendar_service, CALENDAR_ID)
     for wd in warn_details:
         sync_logs.append({"timestamp": now_iso(), "statut": "WARN_DETAIL", "details": wd})
 
-    # 3. Statut global de la synchronisation
     status = "WARN" if warn_details else "OK"
     sync_logs.append(
         {
@@ -237,7 +229,6 @@ def main() -> None:
         }
     )
 
-    # 4. Export JSON normalisés (1 fichier = 1 schéma strict)
     (OUTPUT_DIR / "actions.json").write_text(
         json.dumps(all_actions, ensure_ascii=False, indent=2), encoding="utf-8"
     )
