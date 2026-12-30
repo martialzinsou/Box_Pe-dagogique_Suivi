@@ -1,0 +1,69 @@
+name: SSOT Sync — Box Pédagogique Tangible
+
+on:
+  schedule:
+    # Exécution automatique toutes les heures (UTC)
+    - cron: '0 * * * *'
+  workflow_dispatch: # Exécution manuelle depuis l'onglet Actions de GitHub
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "ssot-sync-pages"
+  cancel-in-progress: false
+
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir google-api-python-client google-auth
+
+      - name: Run SSOT synchronization (Drive + Calendar -> JSON)
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          DRIVE_FOLDER_ID: "1wKU6qoJUuTvQfbd4YBwjr8Tg4z0ohOFp"
+          CALENDAR_ID: "a77bfef7078a2f0a6b1149fc672af1aa61537340ef93cfd972f715f68040f71e@group.calendar.google.com"
+          OUTPUT_DIR: "docs/data"
+        run: |
+          python scripts/sync_ssot.py
+
+      - name: Commit updated JSON data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/
+          if git diff --staged --quiet; then
+            echo "Aucun changement détecté dans les données SSOT."
+          else
+            git commit -m "chore(sync): mise à jour SSOT Drive & Agenda ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git push
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy-pages:
+    needs: sync-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
