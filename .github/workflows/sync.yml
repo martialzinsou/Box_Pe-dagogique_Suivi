@@ -20,11 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Validate Workload Identity Provider format
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+        run: |
+          trimmed="${WIF_PROVIDER#"${WIF_PROVIDER%%[![:space:]]*}"}"
+          trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+          if [[ ! "$trimmed" =~ ^projects/[0-9]+/locations/[^/]+/workloadIdentityPools/[^/]+/providers/[^/]+$ ]]; then
+            echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER invalide (attendu : projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/<POOL>/providers/<PROVIDER>)."
+            exit 1
+          fi
 
       - name: Authenticate to Google Cloud via Workload Identity Federation (OIDC)
         id: auth
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
@@ -60,6 +71,7 @@ jobs:
             echo "Aucun changement détecté dans les données SSOT."
           else
             git commit -m "chore(sync): mise à jour SSOT Drive & Agenda ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
             git push
           fi
 
@@ -78,3 +90,6 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+```[cite: 2]
+
+Point d'attention : si le secret `GCP_WORKLOAD_IDENTITY_PROVIDER` contient des espaces parasites ou un préfixe erroné, il faut corriger la valeur directement dans **Settings → Secrets and variables → Actions** côté GitHub (la validation vérifie le format sans réécrire le secret)[cite: 1, 2].

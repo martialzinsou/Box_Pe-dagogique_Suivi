@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cockpit SSOT — Box Pédagogique Tangible (STRATNUMP13)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #263349;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #0ea5e9;
+      --poly-teal: #0a4356;
+      --poly-gold: #a69354;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --info: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 1320px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .badge-ssot {
+      background: rgba(166, 147, 84, 0.16);
+      border: 1px solid var(--poly-gold);
+      color: #e6d598;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .value { font-size: 1.8rem; font-weight: 700; margin-top: 6px; }
+    .kpi.ok .value { color: var(--ok); }
+    .kpi.warn .value { color: var(--warn); }
+    .kpi.info .value { color: var(--info); }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .tab-btn.active {
+      background: var(--poly-teal);
+      border-color: var(--poly-gold);
+      color: #fff;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .controls input, .controls select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.88rem;
+    }
+    .controls input { flex: 1; min-width: 220px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: rgba(15, 23, 42, 0.7); color: var(--muted); font-weight: 600; white-space: nowrap; }
+    tr:hover td { background: var(--surface-hover); }
+    .pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-fait, .pill-ok { background: rgba(34,197,94,0.18); color: #86efac; }
+    .pill-encours { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .pill-afaire { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+    .pill-warn, .pill-warn_detail { background: rgba(245,158,11,0.2); color: #fde68a; }
+    .pill-other { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); }
+    footer { margin-top: 24px; color: var(--muted); font-size: 0.8rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Box Pédagogique Tangible — Cockpit SSOT</h1>
+        <p>STRATNUMP13 · École Polytechnique Executive Education · Sources uniques : Google Drive &amp; Agenda Google</p>
+      </div>
+      <div class="badge-ssot" id="last-sync">Chargement…</div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi"><div class="label">Total actions</div><div class="value" id="kpi-total">—</div></div>
+      <div class="kpi ok"><div class="label">Fait</div><div class="value" id="kpi-fait">—</div></div>
+      <div class="kpi warn"><div class="label">En cours</div><div class="value" id="kpi-encours">—</div></div>
+      <div class="kpi info"><div class="label">À faire</div><div class="value" id="kpi-afaire">—</div></div>
+      <div class="kpi"><div class="label">Jalons Agenda</div><div class="value" id="kpi-jalons">—</div></div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="actions">Actions</button>
+      <button class="tab-btn" data-tab="jalons">Jalons &amp; Agenda</button>
+      <button class="tab-btn" data-tab="logs">Journal de synchro</button>
+    </nav>
+
+    <section id="tab-actions" class="panel active">
+      <div class="controls">
+        <input type="text" id="filter-search" placeholder="Rechercher par code, action, détail ou source…" />
+        <select id="filter-statut"><option value="">Tous les statuts</option></select>
+        <select id="filter-resp"><option value="">Tous les responsables</option></select>
+        <select id="filter-prio"><option value="">Toutes priorités</option></select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Source</th>
+              <th>Catégorie</th>
+              <th>Action</th>
+              <th>Responsable</th>
+              <th>Échéance</th>
+              <th>Statut</th>
+              <th>Priorité</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-actions"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-jalons" class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date cible</th>
+              <th>Intitulé</th>
+              <th>Source</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-jalons"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Horodatage</th>
+              <th>Statut</th>
+              <th>Détails</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-logs"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      Miroir statique généré automatiquement par GitHub Actions depuis <code>data/actions.json</code>, <code>data/jalons.json</code> et <code>data/sync_log.json</code>.
+    </footer>
+  </div>
+
+  <script>
+    let allActions = [];
+
+    function pillClass(statut) {
+      const s = (statut || "").toLowerCase();
+      if (s === "fait" || s === "ok") return "pill-fait";
+      if (s.includes("cours")) return "pill-encours";
+      if (s.includes("faire")) return "pill-afaire";
+      if (s.includes("warn")) return "pill-warn";
+      return "pill-other";
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function populateSelect(id, values) {
+      const el = document.getElementById(id);
+      const unique = [...new Set(values.filter(Boolean))].sort();
+      unique.forEach(v => {
+        const opt = document.createElement("option");
+        opt.value = v;
+        opt.textContent = v;
+        el.appendChild(opt);
+      });
+    }
+
+    function renderActions() {
+      const q = document.getElementById("filter-search").value.toLowerCase();
+      const st = document.getElementById("filter-statut").value;
+      const resp = document.getElementById("filter-resp").value;
+      const prio = document.getElementById("filter-prio").value;
+
+      const filtered = allActions.filter(a => {
+        if (st && a.statut !== st) return false;
+        if (resp && a.responsable !== resp) return false;
+        if (prio && a.priorite !== prio) return false;
+        if (q) {
+          const hay = `${a.code} ${a.action} ${a.details} ${a.source} ${a.categorie}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById("tbody-actions");
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty">Aucune action ne correspond aux filtres.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = filtered.map(a => `
+        <tr>
+          <td><strong>${escapeHtml(a.code)}</strong></td>
+          <td>${escapeHtml(a.source)}</td>
+          <td>${escapeHtml(a.categorie)}</td>
+          <td>
+            <div>${escapeHtml(a.action)}</div>
+            ${a.details ? `<div style="color:var(--muted);font-size:0.8rem;margin-top:2px;">${escapeHtml(a.details)}</div>` : ""}
+          </td>
+          <td>${escapeHtml(a.responsable)}</td>
+          <td style="white-space:nowrap;">${escapeHtml(a.echeance)}</td>
+          <td><span class="pill ${pillClass(a.statut)}">${escapeHtml(a.statut)}</span></td>
+          <td>${escapeHtml(a.priorite)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderJalons(jalons) {
+      const tbody = document.getElementById("tbody-jalons");
+      if (!jalons.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty">Aucun jalon disponible.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = jalons.map(j => `
+        <tr>
+          <td style="white-space:nowrap;"><strong>${escapeHtml(j.date_cible)}</strong></td>
+          <td>${escapeHtml(j.intitule)}</td>
+          <td>${escapeHtml(j.source)}</td>
+          <td style="color:var(--muted);">${escapeHtml(j.description)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderLogs(logs) {
+      const tbody = document.getElementById("tbody-logs");
+      if (!logs.length) {
+        tbody.innerHTML = '<tr><td colspan="3" class="empty">Aucun log de synchronisation.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = [...logs].reverse().map(l => `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(l.timestamp)}</td>
+          <td><span class="pill ${pillClass(l.statut)}">${escapeHtml(l.statut)}</span></td>
+          <td>${escapeHtml(l.details)}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadData() {
+      try {
+        const [actions, jalons, logs] = await Promise.all([
+          fetch("data/actions.json").then(r => r.json()),
+          fetch("data/jalons.json").then(r => r.json()),
+          fetch("data/sync_log.json").then(r => r.json()),
+        ]);
+
+        allActions = actions;
+        document.getElementById("kpi-total").textContent = actions.length;
+        document.getElementById("kpi-fait").textContent = actions.filter(a => a.statut === "Fait").length;
+        document.getElementById("kpi-encours").textContent = actions.filter(a => a.statut === "En cours").length;
+        document.getElementById("kpi-afaire").textContent = actions.filter(a => a.statut === "À faire").length;
+        document.getElementById("kpi-jalons").textContent = jalons.length;
+
+        const last = logs[logs.length - 1];
+        document.getElementById("last-sync").textContent = last ? `Dernière synchro : ${last.timestamp}` : "Synchronisé";
+
+        populateSelect("filter-statut", actions.map(a => a.statut));
+        populateSelect("filter-resp", actions.map(a => a.responsable));
+        populateSelect("filter-prio", actions.map(a => a.priorite));
+
+        renderActions();
+        renderJalons(jalons);
+        renderLogs(logs);
+      } catch (err) {
+        document.getElementById("last-sync").textContent = "En attente du premier run Actions";
+        console.error(err);
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    ["filter-search", "filter-statut", "filter-resp", "filter-prio"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderActions);
+      document.getElementById(id).addEventListener("change", renderActions);
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
